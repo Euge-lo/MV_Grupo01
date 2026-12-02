@@ -63,11 +63,11 @@ int arma_dissa(byte tipo, dword ip_dissa, char* str_op, char* str_hex){
             byte b3 = leer_memoria_byte(ip_dissa+2);
 
 
-            sprintf(str_hex + strlen(str_hex), " %02X  %02X  %02X", b1, b2, b3);
+            sprintf(str_hex + strlen(str_hex), " %02X %02X %02X", b1, b2, b3);
 
             short offset = (short)((b1 << 8) | b2);
             byte reg = b3 & 0x1F;
-            byte tamMem = (b1 >> 5) & 0x07;
+            byte tamMem = (b3 >> 5) & 0x07;
 
             char prefijo[2] = "";
             if(version == 2){
@@ -106,7 +106,7 @@ dword desensamblar(dword ip_actual, dword entry_point){
 
 
     byte primer_byte = leer_memoria_byte(ip_dissa);
-    sprintf(str_hex, " %02X", primer_byte);
+    sprintf(str_hex, "%02X", primer_byte);
     ip_dissa += 1;
 
     byte bits_opc = primer_byte & 0x0F;
@@ -144,13 +144,14 @@ dword desensamblar(dword ip_actual, dword entry_point){
         strcpy(marcador, "");
     }
 
+    dword dir_fisica = traducir_direccion(ip_actual, 1);
 
     if (tipo_b != 0x00) {
-        printf("%s[%04X] %-21s |  %-7s  %s, %s\n", marcador, ip_actual, str_hex, mnemonicos[opc], str_opa, str_opb);
+        printf("%s[%04X] %-21s |  %-7s  %s, %s\n", marcador, dir_fisica, str_hex, mnemonicos[opc], str_opa, str_opb);
     } else if (tipo_a != 0x00) {
-        printf("%s[%04X] %-21s |  %-7s  %s\n", marcador, ip_actual, str_hex, mnemonicos[opc], str_opa);
+        printf("%s[%04X] %-21s |  %-7s  %s\n", marcador, dir_fisica, str_hex, mnemonicos[opc], str_opa);
     } else {
-        printf("%s[%04X] %-21s |  %-7s\n", marcador, ip_actual, str_hex, mnemonicos[opc]);
+        printf("%s[%04X] %-21s |  %-7s\n", marcador, dir_fisica, str_hex, mnemonicos[opc]);
     }
 
 
@@ -167,7 +168,7 @@ void desensamblar_constantes(dword direccion_inicio, dword tamano){
         int i = 0;
         byte caracter;
 
-        dword direccion_string = ip_actual;
+        dword dir_fisica = traducir_direccion(ip_actual, 1);
 
         do{
             caracter = leer_memoria_byte(ip_actual);
@@ -175,18 +176,17 @@ void desensamblar_constantes(dword direccion_inicio, dword tamano){
             if(i <= 6){
                 sprintf(str_hex + strlen(str_hex), "%02X ", caracter);
             }
-            if(caracter == 0){
-
-            }
-            else if(isprint(caracter)){
-                sprintf(str_texto + strlen(str_texto), "%c", caracter);
-            }else{
-                strcat(str_texto, ".");
+            if(caracter != 0 && strlen(str_texto) < 255){
+                if(isprint(caracter)){
+                    sprintf(str_texto + strlen(str_texto), "%c", caracter);
+                }else{
+                    strcat(str_texto, ".");
+                }
             }
 
             ip_actual++;
             i++;
-        }while(caracter != 0);
+        }while(caracter != 0 && ip_actual < direccion_inicio + tamano);
 
         if(i > 7){
             str_hex[18] = '.';
@@ -194,6 +194,6 @@ void desensamblar_constantes(dword direccion_inicio, dword tamano){
             str_hex[20] = '\0';
         }
 
-        printf(" [%04X] %-21s | \"%s\"\n", direccion_string, str_hex, str_texto);
+        printf("  [%04X] %-21s |  \"%s\"\n", dir_fisica, str_hex, str_texto);
     }
 }

@@ -113,11 +113,13 @@ bool cargarPrograma(const char *rutaArchivo, int cant_parametros, char *parametr
 
         word ps_size = 0;
         if (cant_parametros > 0 && parametros != NULL) {
+            int totparams = cant_parametros + 1; //+1 por el archivo .vmx (argv[0])
+            ps_size += strlen(rutaArchivo) + 1;
             for (int i = 0; i < cant_parametros; i++) {
                 // strlen cuenta las letras, el +1 es para contar el '\0'
                 ps_size += strlen(parametros[i]) + 1;
             }
-            ps_size += (cant_parametros * 4);
+            ps_size += (totparams * 4);
         }
 
 
@@ -157,44 +159,51 @@ bool cargarPrograma(const char *rutaArchivo, int cant_parametros, char *parametr
             }
         }
 
-        //Volcado del param segment (PS)
+        // Volcado del Param Segment (PS)
         if (cant_parametros > 0 && parametros != NULL) {
-            dword direccionPS = (0 << 16) | 0x0000; // indice 0
+            int total_params = cant_parametros + 1;
+            dword direccionPS = registros[PS];
             dword offset_ps = 0;
-            word offsets_inicio[cant_parametros];
+            word offsets_inicio[total_params];
 
             printf("Volcando parametros en el Param Segment... \n");
 
-            // Recorremos el arreglo de strings que nos paso el main
+            // 1. Primero volcamos el nombre del archivo .vmx (argv[0])
+            offsets_inicio[0] = (word)offset_ps;
+            for (int j = 0; rutaArchivo[j] != '\0'; j++) {
+                escribir_memoria_byte(direccionPS + offset_ps, rutaArchivo[j]);
+                offset_ps++;
+            }
+            escribir_memoria_byte(direccionPS + offset_ps, '\0');
+            offset_ps++;
+
+            // 2. Luego volcamos los parametros pasados despues de -p (argv[1..N])
             for (int i = 0; i < cant_parametros; i++) {
-                offsets_inicio[i] = (word)offset_ps;
+                offsets_inicio[i + 1] = (word)offset_ps;
 
                 for (int j = 0; parametros[i][j] != '\0'; j++) {
                     escribir_memoria_byte(direccionPS + offset_ps, parametros[i][j]);
                     offset_ps++;
                 }
-
                 escribir_memoria_byte(direccionPS + offset_ps, '\0');
                 offset_ps++;
             }
 
+            // Guardamos la direccion logica donde empieza el arreglo argv
             argv_memoria = direccionPS + offset_ps;
 
-            for (int i = 0; i < cant_parametros; i++) {
-                // 16 bits altos: 0x0000 (índice del PS). 16 bits bajos: offset del texto
-                dword puntero_argv = (0x0000 << 16) | offsets_inicio[i];
-
-                // Utilizamos una función de escritura de 4 bytes para guardar el puntero en la RAM
+            // 3. Volcamos los punteros de 4 bytes para todos (incluyendo argv[0])
+            for (int i = 0; i < total_params; i++) {
+                dword puntero_argv = (direccionPS & 0xFFFF0000) | offsets_inicio[i];
                 escribir_memoria_dword(direccionPS + offset_ps, puntero_argv);
                 offset_ps += 4;
             }
 
-            printf("Se volcaron %d bytes de texto en el Param Segment.\n", offset_ps);
+            printf("Se volcaron %d bytes en el Param Segment.\n", offset_ps);
         }
-        else
-            if (cant_parametros == 0){
-                argv_memoria = 0xFFFFFFFF;
-            }
+        else if (cant_parametros == 0) {
+            argv_memoria = 0xFFFFFFFF;
+        }
 
 
         printf("Carga de Version 2 finalizada con exito.\n");
@@ -234,18 +243,32 @@ bool generar_imagen_vmi(const char *rutaArchivo, dword registros[32], dword tabl
     bufferTam[1] = tamano_memoria_kib & 0xFF;
     fwrite(bufferTam, 1, 2, archivo);
 
-    //Escritura de Registros
-    if (fwrite(registros, sizeof(dword), 32, archivo) != 32) {
-        printf("Error al escribir los registros en el archivo VMI.\n");
-        fclose(archivo);
-        return false;
+    byte buf4[4];
+
+    // Escritura de Registros (32 x 4 = 128 bytes en Big-Endian)
+    for (int i = 0; i < 32; i++) {
+        buf4[0] = (registros[i] >> 24) & 0xFF;
+        buf4[1] = (registros[i] >> 16) & 0xFF;
+        buf4[2] = (registros[i] >> 8)  & 0xFF;
+        buf4[3] =  registros[i]        & 0xFF;
+        if (fwrite(buf4, 1, 4, archivo) != 4) {
+            printf("Error al escribir los registros en el archivo VMI.\n");
+            fclose(archivo);
+            return false;
+        }
     }
 
-    // Tabla de descriptores de segmentos (8 x 4 = 32 bytes)
-    if (fwrite(tabla_segmentos, sizeof(dword), 8, archivo) != 8) {
-        printf("Error al escribir la tabla de segmentos en el archivo VMI.\n");
-        fclose(archivo);
-        return false;
+    // Tabla de descriptores de segmentos (8 x 4 = 32 bytes en Big-Endian)
+    for (int i = 0; i < 8; i++) {
+        buf4[0] = (tabla_segmentos[i] >> 24) & 0xFF;
+        buf4[1] = (tabla_segmentos[i] >> 16) & 0xFF;
+        buf4[2] = (tabla_segmentos[i] >> 8)  & 0xFF;
+        buf4[3] =  tabla_segmentos[i]        & 0xFF;
+        if (fwrite(buf4, 1, 4, archivo) != 4) {
+            printf("Error al escribir la tabla de segmentos en el archivo VMI.\n");
+            fclose(archivo);
+            return false;
+        }
     }
 
     // Memoria principal (variable)
@@ -278,12 +301,13 @@ bool cargar_imagen_vmi(const char *rutaArchivo, dword registros[32], dword tabla
         return false;
     }
 
-    byte version;
-    if (fread(&version, 1, 1, archivo) != 1 || version != 1) {
+    byte version_vmi;
+    if (fread(&version_vmi, 1, 1, archivo) != 1 || version_vmi != 1) {
         printf("Error: Version de VMI incompatible.\n");
         fclose(archivo);
         return false;
     }
+    version = 2; // La imagen .vmi siempre corresponde a MV2
 
     byte bufferTam[2];
     if (fread(bufferTam, 1, 2, archivo) != 2) {
@@ -296,20 +320,29 @@ bool cargar_imagen_vmi(const char *rutaArchivo, dword registros[32], dword tabla
     *tamano_memoria_kib = (bufferTam[0] << 8) | bufferTam[1];
     dword tamano_memoria_bytes = (*tamano_memoria_kib) * 1024;
 
-    // Lectura de Registros (128 bytes)
-    if (fread(registros, sizeof(dword), 32, archivo) != 32) {
-        printf("Error al leer los registros del archivo VMI.\n");
-        fclose(archivo);
-        return false;
+   byte buf4[4];
+
+    // Lectura de Registros (128 bytes en Big-Endian)
+    for (int i = 0; i < 32; i++) {
+        if (fread(buf4, 1, 4, archivo) != 4) {
+            printf("Error al leer los registros del archivo VMI.\n");
+            fclose(archivo);
+            return false;
+        }
+        registros[i] = ((dword)buf4[0] << 24) | ((dword)buf4[1] << 16) |
+                       ((dword)buf4[2] << 8)  |  (dword)buf4[3];
     }
 
-    // Tabla de descriptores de segmentos (32 bytes)
-    if (fread(tabla_segmentos, sizeof(dword), 8, archivo) != 8) {
-        printf("Error al leer la tabla de segmentos del VMI.\n");
-        fclose(archivo);
-        return false;
+    // Tabla de descriptores de segmentos (32 bytes en Big-Endian)
+    for (int i = 0; i < 8; i++) {
+        if (fread(buf4, 1, 4, archivo) != 4) {
+            printf("Error al leer la tabla de segmentos del VMI.\n");
+            fclose(archivo);
+            return false;
+        }
+        tabla_segmentos[i] = ((dword)buf4[0] << 24) | ((dword)buf4[1] << 16) |
+                             ((dword)buf4[2] << 8)  |  (dword)buf4[3];
     }
-
     // Memoria principal
     if (fread(memoria, 1, tamano_memoria_bytes, archivo) != tamano_memoria_bytes) {
         printf("Error al leer la memoria del archivo VMI.\n");

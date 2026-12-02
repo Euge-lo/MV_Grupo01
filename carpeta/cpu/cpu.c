@@ -7,7 +7,8 @@ typedef void (*Instruccion)(void);
 Instruccion tabla_funciones[32];
 
 void instruccion_invalida(void){
-    printf("Instruccion no registrada (OPC: %02X)\n", registros[OPC]);
+    printf("Error: Instruccion no registrada (OPC: %02X)\n", registros[OPC]);
+    registros[IP] = 0xFFFFFFFF;
 }
 
 void inicializar_tabla_funciones(){
@@ -94,7 +95,7 @@ dword leer_valor_operando(byte tipo){
 
     switch(tipo){
         case 0x01:{
-            valor = leer_memoria_byte(registros[IP]) & 0x1F;
+            valor = leer_memoria_byte(registros[IP]);
             registros[IP] += 1;
             break;
         }
@@ -123,34 +124,34 @@ dword leer_valor_operando(byte tipo){
 void iniciar_ejecucion(const char *rutavmi){
     inicializar_tabla_funciones();
 
-   
-
     printf("Iniciando ejecucion\n");
 
     word tamano_codigo = obtenerTamCodigo();
+    dword limite_ejecucion = registros[CS] + tamano_codigo;
 
-    while(registros[IP] != 0xFFFFFFFF){
+    while(registros[IP] != 0xFFFFFFFF &&
+          registros[IP] >= registros[CS] &&
+          registros[IP] < limite_ejecucion){
 
         if (pausa_interactiva && version == 2) {
 
-            if (rutavmi != NULL) { 
+            if (rutavmi != NULL) {
                 printf("Breakpoint. Guardando estado...\n");
 
-                
                 byte *p_mem = obtener_puntero_memoria();
                 dword *p_seg = obtener_tabla_segmentos();
                 word tam_kib = TAMANO_MEMORIA / 1024;
 
-                
+
                 generar_imagen_vmi(rutavmi, registros, p_seg, p_mem, tam_kib);
 
-                
+
                 printf("\n[BREAKPOINT] IP: %04X | Presione 'g' (Go), 'q' (Quit) o 'Enter' (Step): ", registros[IP]);
 
                 char tecla = getchar();
                 if (tecla != '\n') {
                     // Limpiar el buffer si el usuario escribió una letra y apretó Enter
-                    while(getchar() != '\n'); 
+                    while(getchar() != '\n');
                 }
 
                 if (tecla == 'q' || tecla == 'Q') {
@@ -160,11 +161,11 @@ void iniciar_ejecucion(const char *rutavmi){
                 } else if (tecla == 'g' || tecla == 'G') {
                     pausa_interactiva = 0;
                 } else if (tecla == '\n') {
-                    pausa_interactiva = 1; 
+                    pausa_interactiva = 1;
                 }
+            }else {
+                pausa_interactiva = 0;
             }
-            
-            
         }
 
         byte primer_byte = leer_memoria_byte(registros[IP]);
@@ -223,7 +224,7 @@ void iniciar_ejecucion(const char *rutavmi){
 
 
 void inicializar_pila(dword argc, dword argv_ptr){
-    if(registros[SS] != 0xFFFFFFFF){
+    if(version == 2 && registros[SS] != 0xFFFFFFFF){
         registros[SP] -= 4;
         escribir_memoria_dword(registros[SP], argv_ptr);
 
@@ -236,5 +237,5 @@ void inicializar_pila(dword argc, dword argv_ptr){
 }
 
 dword* obtener_puntero_registros(void) {
-    return registros; 
+    return registros;
 }

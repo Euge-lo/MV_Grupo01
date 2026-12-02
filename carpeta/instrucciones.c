@@ -669,41 +669,28 @@ void SYS(void){
                     }
                     break;
 
-                case 2:                                 //escritura
-                    for(i = 0; i < cantDatos; i++){
-                        dirLogica = posInicial + (tamano*i);
-                        dirFisica = traducir_direccion(dirLogica,tamano);
-                        printf("\n[%04X]: ",dirFisica);
+                case 2:                                 // escritura
+                    for (i = 0; i < cantDatos; i++) {
+                        dirLogica = posInicial + (tamano * i);
+                        dirFisica = traducir_direccion(dirLogica, tamano);
+                        printf("[%04X]: ", dirFisica);
 
                         registros[LAR] = dirLogica;
                         registros[MAR] = (tamano << 16) | (dirFisica & 0xFFFF);
 
-                        if(tamano == 1)
+                        if (tamano == 1)
                             dato = leer_memoria_byte(dirLogica);
-                        else
-                            if(tamano == 2) {
-                                byte b1 = leer_memoria_byte(dirLogica);
-                                byte b2 = leer_memoria_byte(dirLogica + 1);
-                                dato = (b1 << 8) | b2;
-                            }
-                            else
-                                if(tamano == 4)
-                                    dato = leer_memoria_dword(dirLogica);
+                        else if (tamano == 2) {
+                            byte b1 = leer_memoria_byte(dirLogica);
+                            byte b2 = leer_memoria_byte(dirLogica + 1);
+                            dato = (b1 << 8) | b2;
+                        }
+                        else if (tamano == 4)
+                            dato = leer_memoria_dword(dirLogica);
 
                         registros[MBR] = dato;
 
-                        if (modo & 0x01)
-                            printf("%d \n", dato);
-                        if (modo & 0x02)
-                            if (isprint(dato))
-                                printf("%c \n",dato);
-                            else
-                                printf(". \n ");
-                        if (modo & 0x04)
-                            printf("%o \n", dato);
-                        if (modo & 0x08)
-                            printf("%X \n", dato);
-                        if (modo & 0x10) {          // binario
+                        if (modo & 0x10) {              // binario
                             printf("0b");
                             if (dato == 0)
                                 printf("0");
@@ -714,8 +701,22 @@ void SYS(void){
                                     if (empezo) printf("%d", (dato >> j) & 1);
                                 }
                             }
-                            printf("\n ");
+                            printf(" ");
                         }
+                        if (modo & 0x08)                // hexadecimal
+                            printf("0x%X ", dato);
+                        if (modo & 0x04)                // octal
+                            printf("0o%o ", dato);
+                        if (modo & 0x02) {              // caracter
+                            if (isprint(dato))
+                                printf("%c ", dato);
+                            else
+                                printf(". ");
+                        }
+                        if (modo & 0x01)                // decimal
+                            printf("%d ", dato);
+
+                        printf("\n");
                     }
                     break;
 
@@ -988,7 +989,7 @@ void CALL(void){    //idem PUSH IP
                 registros[LAR] = registros[SP];
                 registros[MBR] = registros[IP];
                 escribir_memoria_dword(registros[SP], registros[IP]); //guardo el valor del IP
-                registros[IP] = salto;  //JUMP subrutina
+                registros[IP] = (registros[IP] & 0xFFFF0000) | (salto & 0x0000FFFF);  //JUMP subrutina
             }
         }
 }
