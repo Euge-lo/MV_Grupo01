@@ -664,8 +664,11 @@ void SYS(void){
                         if(tamano == 1)
                             escribir_memoria_byte(dirLogica,(byte)dato);
                         else
-                            if(tamano == 4)
-                                escribir_memoria_dword(dirLogica,dato);
+                            if (tamano == 2)
+                                escribir_memoria_word(dirLogica,(word)dato);
+                            else
+                                if(tamano == 4)
+                                    escribir_memoria_dword(dirLogica,dato);
                     }
                     break;
 
