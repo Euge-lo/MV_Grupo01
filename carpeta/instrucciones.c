@@ -62,7 +62,7 @@ void ADD(void){
         if (aux64SinSigno >> 32 & 0x00000000FFFFFFFF)                    //hubo carry
             registros[CC] |= FLAG_C;
 
-        if(aux != aux64)            //dos positivos = neg o dos negativos = positivo
+        if (aux64 != (int32_t)aux)      //dos positivos = neg o dos negativos = positivo
             registros[CC] |= FLAG_V;
     }
     else{
@@ -100,7 +100,7 @@ void SUB(void){
         if (!(aux64SinSigno >> 32))                //hubo carry
             registros[CC] |= FLAG_C;
 
-        if(aux != aux64)   //positivo - negativo = neg o negativo - positivo = positivo
+        if(aux64 != (int32_t)aux)   //positivo - negativo = neg o negativo - positivo = positivo
             registros[CC] |= FLAG_V;
     }
     else{
@@ -140,7 +140,7 @@ void MUL(void){
         if (aux64SinSigno >> 32 & 0x00000000FFFFFFFF)
             registros[CC] |= FLAG_C;
 
-        if (aux != aux64)     // límites de 32 bits
+        if (aux64 != (int32_t)aux)     // límites de 32 bits
             registros[CC] |= FLAG_V;
     }
     else{
@@ -150,58 +150,39 @@ void MUL(void){
     }
 }
 
-void DIV(void){
-    dword a,b,aux,resto;
-    int64_t aux64;
+void DIV(void) {
+    dword a, b, aux;
     byte tipo;
 
     a = getOperando(registros[OP1]);
     tipo = registros[OP1] >> TRESBYTES;
 
-    if (tipo != 2){
+    if (tipo != 2) {
         b = getOperando(registros[OP2]);
 
-        if(b != 0){
+        if (b != 0) {
+            registros[CC] &= ~(FLAG_N | FLAG_Z | FLAG_C | FLAG_V);
 
-            if (a == (int32_t)0x80000000 && b == -1) {
-            registros[OP1] = 0x80000000;
-            registros[AC] = 0;
-
-            // carry / overflow
-            registros[CC] |= FLAG_C;
-            registros[CC] |= FLAG_V;
-            }
-            else{
-                aux = a / b;
-                aux64 = (int64_t)(int32_t)a / (int32_t)b;
-
+            if (a == 0x80000000 && b == 0xFFFFFFFF) {
+                setOperando(registros[OP1], 0x80000000);
+                registros[AC] = 0;
+                registros[CC] |= FLAG_N | FLAG_C | FLAG_V;
+            } else {
+                aux = (dword)((int32_t)a / (int32_t)b);
                 setOperando(registros[OP1], aux);
-
-                registros[AC] = (int32_t)a % (int32_t)b;
-                registros[CC] &= ~(FLAG_N | FLAG_Z | FLAG_C | FLAG_V);
+                registros[AC] = (dword)((int32_t)a % (int32_t)b);
 
                 if ((int32_t)aux < 0)
                     registros[CC] |= FLAG_N;
-                else
-                    if (aux == 0)
-                        registros[CC] |= FLAG_Z;
-
-                if (aux64 != aux) {    //limites de 32 bits
-                    registros[CC] |= FLAG_C;        //-2147483648 / -1 -> hace 2147483648 / 4294967295 que da 0 y deberia dar 2147483648
-                    registros[CC] |= FLAG_V;
-                }
+                else if (aux == 0)
+                    registros[CC] |= FLAG_Z;
             }
-
-
-        }
-        else{
-
+        } else {
             printf("\nError: Division por cero.");
             registros[IP] = 0xFFFFFFFF;
             return;
         }
-    }
-    else{
+    } else {
         printf("\nError: El operando de destino es de tipo inmediato");
         registros[IP] = 0xFFFFFFFF;
         return;
@@ -232,7 +213,7 @@ void CMP(void){
     if (!(aux64SinSigno >> 32))                 //hubo carry
         registros[CC] |= FLAG_C;
 
-    if(aux64 != aux)  //positivo - negativo dieron neg o negativo - positivo dio positivo
+    if(aux64 != (int32_t)aux)  //positivo - negativo dieron neg o negativo - positivo dio positivo
         registros[CC] |= FLAG_V;
 }
 
@@ -350,36 +331,42 @@ void SWAP(void){
     }
 }
 
-void SHL(void){
-    dword a,b,aux;
+void SHL(void) {
+    dword a, b, aux;
     uint64_t aux64SinSigno;
+    int64_t aux64;
     byte tipo;
 
     a = getOperando(registros[OP1]);
     tipo = registros[OP1] >> TRESBYTES;
 
-    if (tipo != 2){
+    if (tipo != 2) {
         b = getOperando(registros[OP2]);
 
-        aux = a << b;
-        aux64SinSigno =(uint64_t) a <<  b;    //unsigned int de 64 para atrapar el carry
-
-        setOperando(registros[OP1],aux);
-
         registros[CC] &= ~(FLAG_N | FLAG_Z | FLAG_C | FLAG_V);
+
+        if (b < 32) {
+            aux = a << b;
+            aux64SinSigno = (uint64_t)a << b;
+            aux64 = (int64_t)(int32_t)a * (1LL << b);
+
+            if (aux64SinSigno >> 32)
+                registros[CC] |= FLAG_C;
+            if (aux64 != (int32_t)aux)
+                registros[CC] |= FLAG_V;
+        } else {
+            aux = 0;
+            if (a != 0)
+                registros[CC] |= FLAG_C | FLAG_V;
+        }
+
+        setOperando(registros[OP1], aux);
+
         if ((int32_t)aux < 0)
             registros[CC] |= FLAG_N;
-        else
-            if(aux == 0)
-                registros[CC] |= FLAG_Z;
-
-        if (aux64SinSigno >> 32 & 0x00000000FFFFFFFF)
-            registros[CC] |= FLAG_C;
-
-        if ((int32_t)a <0 != (int32_t)aux <0) //positivo se vuelve neg o viceversa
-            registros[CC] |= FLAG_V;
-    }
-    else{
+        else if (aux == 0)
+            registros[CC] |= FLAG_Z;
+    } else {
         printf("\nError: El operando de destino es de tipo inmediato");
         registros[IP] = 0xFFFFFFFF;
         return;
